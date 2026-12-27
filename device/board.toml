@@ -5,7 +5,7 @@ name = "liuqin"
 soc = "SM8475"
 soc_source = "sm8475"
 os_profile = "macos-27.3-26C5035r"
-description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 8GB/128GB)"
+description = "Xiaomi Pad 6 Pro (liuqin, SM8475, 12GB/512GB, hfs 128GiB)"
 # Maps device package/ to tree/kits/sheng as required by build-sheng-source-storage.py.
 kit = "sheng"
 
@@ -18,8 +18,8 @@ kit = "sheng"
 # [userdata] keeps its generic name because the OS profile merges [userdata] windows into this table;
 # `partition` is the GPT partition name written into the flash command and report.
 partition = "hfs"
-first_lba = 53343227
-last_lba = 61731834
+first_lba = 90657536
+last_lba = 124211967
 lba_bytes = 4096
 
 [components]
@@ -281,8 +281,8 @@ confirm_args = ["data-reset=1"]
 [payload.adt]
 chip_id = "6050"
 loader_inputs = true
-# 8 GiB liuqin: stop at 0x97fe00000, before the reserved top MiB.
-owned_memory_size = "0x13fe00000"
+# 12 GiB liuqin (candidate per docs/12G-ADAPT.md): 6 GiB managed at 0x8E8000000..0xA68000000.
+owned_memory_size = "0x180000000"
 packed_data_ramdisk = true
 # mac001 HFS test: the 14 GiB Data seed is the immutable base; changed pages live in the trailing
 # persistent overlay window of GPT partition "hfs" (data-persist=2). Android userdata is untouched.

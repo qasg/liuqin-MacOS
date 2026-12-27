@@ -245,6 +245,17 @@ def build(args) -> tuple[bytes, dict]:
         runs = struct.pack('<2Q', 0x800000000, 0x30000000)
         chosen.props.append(('darwinboot-memory-outside', 0, runs))
         adt_orig = adt.serialize(tree)
+    if args.liuqin_12g:
+        tree, end = adt.parse(adt_orig)
+        chosen = adt_chosen(tree)
+        if (end != len(adt_orig) or phys_base != 0x8e8000000 or mem_size != 0x180000000
+                or args.dram_base != 0x80000000 or 'memory-outside=0' in args.cmdline.split()
+                or any(n.startswith('darwinboot-memory-outside') for n, _, _ in chosen.props)):
+            raise ValueError('unexpected liuqin 12 GiB memory layout')
+        # 12 GiB candidate per docs/12G-ADAPT.md: 768 MiB low + 2686 MiB high outside (total 9598 MiB).
+        runs = struct.pack('<4Q', 0x800000000, 0x30000000, 0x840000000, 0xa7e00000)
+        chosen.props.append(('darwinboot-memory-outside', 0, runs))
+        adt_orig = adt.serialize(tree)
     assert (phys_base - virt_base) % BLOCK_L2 == 0, 'V=P/KVA block mapping requires matching 32 MiB offsets'
     dram_base = args.dram_base if args.dram_base is not None else align_up(args.phys_hint, BLOCK_2M)
     dram_size = args.dram_size if args.dram_size is not None else (args.window_end - dram_base)
@@ -357,6 +368,7 @@ def main() -> None:
     ap.add_argument('--addon', help='NGPUADD2 GPU addon')
     ap.add_argument('--root-policies', help='VROOTB01 root policy bundle')
     ap.add_argument('--liuqin-8g', action='store_true', help='publish liuqin 8 GiB ABL high-bank grants')
+    ap.add_argument('--liuqin-12g', action='store_true', help='publish liuqin 12 GiB ABL high-bank grants (candidate)')
     ap.add_argument('--development-manifest', action='store_true',
                     help='derive a development boot identity from the bundled root policies')
     ap.add_argument('--phys-hint', type=lambda v: int(v, 0), default=0x840000000,

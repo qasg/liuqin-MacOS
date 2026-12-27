@@ -6,6 +6,7 @@ become DONT_CARE chunks and all other blocks are copied verbatim. No hashing or 
 """
 import argparse
 import json
+import os
 import struct
 from pathlib import Path
 
@@ -69,8 +70,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--raw', type=Path, default=out_dir / 'userdata-root.img')
     parser.add_argument('--report', type=Path, default=out_dir / 'userdata-root.json')
-    parser.add_argument('--output', type=Path, default=here / 'images/hfs-root-liuqin-mac001.simg')
-    parser.add_argument('--json-out', type=Path, default=here / 'build/mac001/hfs-root-liuqin-mac001.simg.json')
+    parser.add_argument('--output', type=Path, default=here / f"images/hfs-root-liuqin-mac001{'-12g' if os.environ.get('RAM_VARIANT', '12g') == '12g' else ''}.simg")
+    parser.add_argument('--json-out', type=Path, default=here / f"build/mac001/hfs-root-liuqin-mac001{'-12g' if os.environ.get('RAM_VARIANT', '12g') == '12g' else ''}.simg.json")
     args = parser.parse_args()
     raw = args.raw.expanduser().resolve()
     report_path = args.report.expanduser().resolve()

@@ -4,9 +4,15 @@
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
 VARIANT="${1:?usage: build-payload-variant-mac001.sh main|init}"
+RAM_VARIANT="${RAM_VARIANT:-12g}"
+case "$RAM_VARIANT" in
+    8g)  SUFFIX="" ;;
+    12g) SUFFIX="-12g" ;;
+    *) echo "unknown RAM_VARIANT: $RAM_VARIANT (expected 8g or 12g)" >&2; exit 2 ;;
+esac
 case "$VARIANT" in
-    main) OUT="$LIUQIN_MAC/images/shim-boot-liuqin-mac001.img"; JSON="liuqin-mac001-payload.json" ;;
-    init) OUT="$LIUQIN_MAC/images/shim-boot-liuqin-mac001-hfs-init.img"; JSON="liuqin-mac001-payload-hfs-init.json" ;;
+    main) OUT="$LIUQIN_MAC/images/shim-boot-liuqin-mac001${SUFFIX}.img"; JSON="liuqin-mac001${SUFFIX}-payload.json" ;;
+    init) OUT="$LIUQIN_MAC/images/shim-boot-liuqin-mac001${SUFFIX}-hfs-init.img"; JSON="liuqin-mac001${SUFFIX}-payload-hfs-init.json" ;;
     *) echo "unknown variant: $VARIANT" >&2; exit 2 ;;
 esac
 WORK="$LIUQIN_MAC/build/mac001/$VARIANT"
@@ -56,7 +62,11 @@ PY
 # non-DRAM Device-GRE, and AudioProbe's first write-combined buffer clear hung
 # the kernel.  Match upstream's verified SM8475 range (0x80000000..0x1080000000)
 # without moving the owned phys_base/window used by the shim.
-DRAM_ARGS=(--dram-base 0x80000000 --dram-size 0xa00000000 --liuqin-8g)
+if [ "$RAM_VARIANT" = "12g" ]; then
+    DRAM_ARGS=(--phys-hint 0x8e8000000 --window-end 0xa80000000 --dram-base 0x80000000 --dram-size 0xa10000000 --liuqin-12g)
+else
+    DRAM_ARGS=(--dram-base 0x80000000 --dram-size 0xa00000000 --liuqin-8g)
+fi
 ARGS=("$WORK/payload/kernel.macho" "$WORK/payload/kernel.macho.adt" "$WORK/liuqin-mac001-payload.bin"
       --cmdline "$CMDLINE" --trustcache "$WORK/payload/kernel.macho.trustcache"
       --info "$WORK/$JSON" --development-manifest "${DRAM_ARGS[@]}")

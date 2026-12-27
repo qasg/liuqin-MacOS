@@ -2,6 +2,7 @@
 """Host-side structural checks for the mac001 HFS build (no device, no image readback)."""
 import hashlib
 import json
+import os
 import struct
 import sys
 from pathlib import Path
@@ -12,7 +13,8 @@ OUT = CORE / 'out/liuqin/macos-27.3-26C5035r/liuqin_macos27'
 sys.path.insert(0, str(HERE / 'shim-tools'))
 import adt  # noqa: E402
 
-HFS_FIRST, HFS_LAST, LBA = 53343227, 61731834, 4096
+HFS_FIRST, HFS_LAST, LBA = 90657536, 124211967, 4096
+RAM_VARIANT = os.environ.get('RAM_VARIANT', '12g')
 RESERVE_BLOCKS = 1024 * 256            # 1 GiB default log reserve, even with log=0
 DISK_BYTES = 14 * 1024**3              # 14 GiB Data seed
 PAGES = DISK_BYTES // 4096
@@ -84,15 +86,26 @@ def check_boot(name, expect_reset):
     assert chosen.prop('ephemeral-storage') is None
     identity = chosen.prop('boot-manifest-hash')
     assert identity and len(identity) == 48 and any(identity), 'missing development boot identity'
-    assert struct.unpack('<Q', chosen.prop('darwinboot-memory-size'))[0] == mem_size == 0x13fe00000
+    expected_mem = 0x180000000 if RAM_VARIANT == '12g' else 0x13fe00000
+    expected_phys = 0x8e8000000 if RAM_VARIANT == '12g' else 0x840000000
+    expected_dram_size = 0xa10000000 if RAM_VARIANT == '12g' else 0xa00000000
+    expected_win_end = 0xa80000000 if RAM_VARIANT == '12g' else 0x97ff00000
+    assert struct.unpack('<Q', chosen.prop('darwinboot-memory-size'))[0] == mem_size == expected_mem
     # start.s bootstraps V=P and KVA with 32 MiB L2 blocks that mask the physical base.
     assert virt_base & (0x4000000 - 1) == 0, f'virt_base {virt_base:#x} not 64 MiB aligned'
     assert (virt_base - phys_base) % 0x2000000 == 0, 'virt/phys bases not congruent modulo 32 MiB'
-    assert phys_base == 0x840000000, f'unexpected phys_base {phys_base:#x}'
-    a, n = struct.unpack('<2Q', chosen.prop('darwinboot-memory-outside'))
-    assert (a, a+n) == (0x800000000, 0x830000000)
-    assert mem_size+n == 5886 << 20 and 'memory-outside=0' not in args
-    print(f'{name}: outside={n>>20} MiB, potential total=5886 MiB')
+    assert phys_base == expected_phys, f'unexpected phys_base {phys_base:#x}'
+    if RAM_VARIANT == '12g':
+        a1, n1, a2, n2 = struct.unpack('<4Q', chosen.prop('darwinboot-memory-outside'))
+        assert (a1, a1 + n1) == (0x800000000, 0x830000000)
+        assert (a2, a2 + n2) == (0x840000000, 0x8e7e00000)
+        assert mem_size + n1 + n2 == 9598 << 20 and 'memory-outside=0' not in args
+        print(f'{name}: outside={(n1+n2)>>20} MiB (2 runs), potential total=9598 MiB')
+    else:
+        a, n = struct.unpack('<2Q', chosen.prop('darwinboot-memory-outside'))
+        assert (a, a + n) == (0x800000000, 0x830000000)
+        assert mem_size + n == 5886 << 20 and 'memory-outside=0' not in args
+        print(f'{name}: outside={n>>20} MiB, potential total=5886 MiB')
     dram_base = struct.unpack('<Q', chosen.prop('dram-base'))[0]
     dram_size = struct.unpack('<Q', chosen.prop('dram-size'))[0]
     assert dram_base <= phys_base and phys_base + mem_size <= dram_base + dram_size
@@ -100,7 +113,7 @@ def check_boot(name, expect_reset):
     # kernel-owned high bank and the low-media window used by AudioProbe.
     assert dram_base <= 0xfc000000 and 0xfc000000 + 0x10000 <= dram_base + dram_size, \
         f'low-media window outside DRAM range {dram_base:#x}..{dram_base + dram_size:#x}'
-    assert dram_base == 0x80000000 and dram_size == 0xa00000000, \
+    assert dram_base == 0x80000000 and dram_size == expected_dram_size, \
         f'unexpected liuqin DRAM range {dram_base:#x}+{dram_size:#x}'
     mmap = [c for c in chosen.children if c.name == 'memory-map'][0]
     for entry_name in ('PackedRAMDisk', 'TrustCache', 'GpuAddon', 'RootPolicies'):
@@ -110,7 +123,7 @@ def check_boot(name, expect_reset):
         assert pa and size
     pa = lambda va: phys_base + (va - virt_base)
     assert pa(boot_args_va) + boot_args_size == used_end_pa
-    assert phys_base + mem_size <= 0x97ff00000
+    assert phys_base + mem_size <= expected_win_end
     print(f'{name}: owned={mem_size >> 20} MiB end={phys_base + mem_size:#x} touch=CSOT')
     print(f'{name}: OK payload={rsize} kernel={ksize} cmdline={len(cmdline)} '
           f'virt_base={virt_base:#x} phys_base={phys_base:#x} '
@@ -118,10 +131,11 @@ def check_boot(name, expect_reset):
 
 
 if __name__ == '__main__':
+    suffix = '-12g' if RAM_VARIANT == '12g' else ''
     check_root()
-    check_boot('shim-boot-liuqin-mac001.img', False)
-    check_boot('shim-boot-liuqin-mac001-hfs-init.img', True)
-    sparse = HERE / 'images/hfs-root-liuqin-mac001.simg'
+    check_boot(f'shim-boot-liuqin-mac001{suffix}.img', False)
+    check_boot(f'shim-boot-liuqin-mac001{suffix}-hfs-init.img', True)
+    sparse = HERE / f'images/hfs-root-liuqin-mac001{suffix}.simg'
     with sparse.open('rb') as handle:
         head = handle.read(28)
     magic, major, minor, fhs, chs, bsz, tblks, tchunks, csum = struct.unpack('<IHHHHIIII', head)
